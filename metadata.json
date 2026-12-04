@@ -1,0 +1,6 @@
+{
+  "name": "Ruangrupa Living — Furniture Store & B2B CRM",
+  "description": "Platform toko furnitur, studio 3D interaktif, portal pelanggan, pipeline B2B, jadwal tim, dan analitik eksekutif Ruangrupa Living.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
