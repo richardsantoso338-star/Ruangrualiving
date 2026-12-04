@@ -1834,7 +1834,7 @@ export default function AdminDashboard({
                     type="email"
                     value={empEmail}
                     onChange={(e) => setEmpEmail(e.target.value)}
-                    placeholder="nama@ruangrupaproperti.id"
+                    placeholder="nama@ruangrupafurniture.id"
                     className={`w-full px-3 py-2 rounded-xl border ${t.border} ${t.inputBg}`}
                   />
                 </label>

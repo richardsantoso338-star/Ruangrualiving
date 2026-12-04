@@ -243,7 +243,7 @@ export function CrmServiceIcon({ className = 'w-4 h-4', active, variant }: Inter
   );
 }
 
-/** 10. B2B Property Towers */
+/** 10. B2B Furniture Showcase */
 export function CrmB2bIcon({ className = 'w-4 h-4', active, variant }: InternalIconProps) {
   return (
     <svg

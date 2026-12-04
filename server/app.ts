@@ -27,6 +27,7 @@ import {
   buildInitialServerDb,
   getServerLoyaltyTierByCount,
   getServerLoyaltyTierDisplayLabel,
+  hydrateOrderTracking,
   normalizeServerLoyaltyTier,
   syncOverdueWorkNotifications,
 } from './seed.ts';
@@ -642,6 +643,7 @@ export function createApiApp() {
             (userCompanyLower && String(o.companyName || '').trim().toLowerCase() === userCompanyLower) ||
             (req.authUser!.role === 'admin' || req.authUser!.role === 'staff')
         )
+        .map((o) => (o.trackingEvents && o.trackingNumber ? o : hydrateOrderTracking(o, Date.now(), false)))
         .slice()
         .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
 
@@ -656,6 +658,90 @@ export function createApiApp() {
         myWishlistProductIds,
         myOrders,
         loyaltySummary,
+      });
+    }
+  );
+
+  app.get(
+    '/api/customer/tracking',
+    requireRole(['customer', 'staff', 'admin']),
+    (req: AuthenticatedRequest, res) => {
+      const db = getServerDb();
+      const nowMs = Date.now();
+      const actorId = req.authUser!.identifier.toLowerCase();
+      const actorEmail = req.authUser!.email.toLowerCase();
+      const userCompanyLower = String(req.authUser!.companyName || '').trim().toLowerCase();
+      let mutated = false;
+
+      const orders = (Array.isArray(db.orders) ? db.orders : []).map((o) => {
+        if (!o.trackingEvents || !o.trackingNumber) {
+          mutated = true;
+          return hydrateOrderTracking(o, nowMs, false);
+        }
+        return o;
+      });
+      if (mutated) {
+        db.orders = orders;
+        saveServerDb(db);
+      }
+
+      const myOrders = orders
+        .filter(
+          (o) =>
+            o.customerId === req.authUser!.id ||
+            String(o.customerUsername || '').toLowerCase() === actorId ||
+            String(o.customerEmail || '').toLowerCase() === actorEmail ||
+            (userCompanyLower && String(o.companyName || '').trim().toLowerCase() === userCompanyLower) ||
+            req.authUser!.role === 'admin' ||
+            req.authUser!.role === 'staff'
+        )
+        .slice()
+        .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+
+      res.json({
+        ok: true,
+        serverTimeMs: nowMs,
+        orders: myOrders,
+      });
+    }
+  );
+
+  app.post(
+    '/api/customer/tracking/:orderNumber/advance',
+    requireRole(['customer', 'staff', 'admin']),
+    (req: AuthenticatedRequest, res) => {
+      const targetNo = String(req.params.orderNumber || '').trim();
+      const db = getServerDb();
+      const idx = (Array.isArray(db.orders) ? db.orders : []).findIndex(
+        (o) => o.orderNumber === targetNo
+      );
+      if (idx < 0) {
+        res.status(404).json({ error: 'Pesanan tidak ditemukan.' });
+        return;
+      }
+      const order = db.orders[idx];
+      const actorId = req.authUser!.identifier.toLowerCase();
+      const actorEmail = req.authUser!.email.toLowerCase();
+      const userCompanyLower = String(req.authUser!.companyName || '').trim().toLowerCase();
+      const isOwner =
+        order.customerId === req.authUser!.id ||
+        String(order.customerUsername || '').toLowerCase() === actorId ||
+        String(order.customerEmail || '').toLowerCase() === actorEmail ||
+        (userCompanyLower && String(order.companyName || '').trim().toLowerCase() === userCompanyLower) ||
+        req.authUser!.role === 'admin' ||
+        req.authUser!.role === 'staff';
+      if (!isOwner) {
+        res.status(403).json({ error: 'Anda tidak memiliki akses melacak pesanan ini.' });
+        return;
+      }
+      const nowMs = Date.now();
+      const updatedOrder = hydrateOrderTracking(order, nowMs, true);
+      db.orders[idx] = updatedOrder;
+      saveServerDb(db);
+      res.json({
+        ok: true,
+        serverTimeMs: nowMs,
+        order: updatedOrder,
       });
     }
   );
@@ -830,32 +916,36 @@ export function createApiApp() {
         activeWebsitePromo.redemptionsCount = Number(activeWebsitePromo.redemptionsCount || 0) + 1;
       }
 
-      const newOrder = {
-        orderNumber,
-        customerId: req.authUser!.id,
-        customerUsername: req.authUser!.identifier,
-        companyName: resolvedCompanyName || loyaltySummary.companyName || undefined,
-        customerName: customerName.trim(),
-        customerEmail: resolvedEmail,
-        customerPhone: customerPhone.trim(),
-        address: address.trim(),
-        city: cityTrimmed,
-        notes: typeof notes === 'string' ? notes.trim() : '',
-        paymentMethod: methodTrimmed,
-        paymentStatus: (isInstantMethod ? 'Lunas' : 'Menunggu Pembayaran') as
-          | 'Lunas'
-          | 'Menunggu Pembayaran',
-        orderStatus: isInstantMethod ? 'Diproses & Siap Kirim' : 'Menunggu Konfirmasi Pembayaran',
-        subtotalAmount: grossBeforeDiscount,
-        discountCode: appliedPromoExtraDiscount > 0 ? cleanPromo : undefined,
-        discountAmount: totalDiscountSaved,
-        loyaltyTierApplied: loyaltySummary.tier,
-        shippingFee,
-        totalAmount,
-        items: orderItems,
-        createdAt: formatNowLabel(),
-        createdAtMs: nowMs,
-      };
+      const newOrder = hydrateOrderTracking(
+        {
+          orderNumber,
+          customerId: req.authUser!.id,
+          customerUsername: req.authUser!.identifier,
+          companyName: resolvedCompanyName || loyaltySummary.companyName || undefined,
+          customerName: customerName.trim(),
+          customerEmail: resolvedEmail,
+          customerPhone: customerPhone.trim(),
+          address: address.trim(),
+          city: cityTrimmed,
+          notes: typeof notes === 'string' ? notes.trim() : '',
+          paymentMethod: methodTrimmed,
+          paymentStatus: (isInstantMethod ? 'Lunas' : 'Menunggu Pembayaran') as
+            | 'Lunas'
+            | 'Menunggu Pembayaran',
+          orderStatus: isInstantMethod ? 'Diproses & Siap Kirim' : 'Menunggu Konfirmasi Pembayaran',
+          subtotalAmount: grossBeforeDiscount,
+          discountCode: appliedPromoExtraDiscount > 0 ? cleanPromo : undefined,
+          discountAmount: totalDiscountSaved,
+          loyaltyTierApplied: loyaltySummary.tier,
+          shippingFee,
+          totalAmount,
+          items: orderItems,
+          createdAt: formatNowLabel(),
+          createdAtMs: nowMs,
+        },
+        nowMs,
+        false
+      );
 
       db.orders = [newOrder, ...(Array.isArray(db.orders) ? db.orders : [])];
       saveServerDb(db);
@@ -893,11 +983,13 @@ export function createApiApp() {
         return;
       }
       order.paymentStatus = 'Lunas';
-      order.orderStatus = 'Diproses & Siap Kirim';
+      const hydrated = hydrateOrderTracking(order, Date.now(), false);
+      const orderIdx = db.orders.findIndex((o) => o.orderNumber === targetNo);
+      if (orderIdx >= 0) db.orders[orderIdx] = hydrated;
       saveServerDb(db);
       res.json({
         ok: true,
-        order,
+        order: hydrated,
         loyaltySummary: resolveCustomerLoyaltySummary(db, req.authUser!),
       });
     }

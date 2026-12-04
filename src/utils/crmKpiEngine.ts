@@ -612,7 +612,7 @@ export function computeLocationTrends(
     const cat =
       (item.order.productId ? productCatById.get(item.order.productId) : undefined) ||
       productCatByName.get(item.order.productName.toLowerCase()) ||
-      'Properti & Furnitur';
+      'Furniture & Interior';
     if (item.orderMs >= startMs && item.orderMs <= endMs) {
       entry.currOrders.push({
         buyerKey: `b2b:${item.company.id}`,
@@ -877,7 +877,7 @@ export function evaluateEarlyWarnings(
           `${p.daysSinceLastOrder} hari`,
           Math.round(((p.daysSinceLastOrder - th.furnitureInactivityDays) / th.furnitureInactivityDays) * 100),
           'Warning',
-          'Kirim penawaran properti baru atau jadwalkan konsultasi ulang.'
+          'Kirim penawaran furniture baru atau jadwalkan konsultasi ulang.'
         )
       );
     }
@@ -929,7 +929,7 @@ export function evaluateEarlyWarnings(
             `${daysNoAct} hari`,
             null,
             'Informasi',
-            'Jadwalkan follow-up rutin atau kirim pembaruan portofolio properti.'
+            'Jadwalkan follow-up rutin atau kirim pembaruan portofolio furniture.'
           )
         );
       }

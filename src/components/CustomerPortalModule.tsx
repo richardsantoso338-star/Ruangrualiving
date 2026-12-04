@@ -5,6 +5,7 @@ import {
   Box,
   Building2,
   CheckCircle2,
+  Clock,
   CreditCard,
   Crown,
   Eye,
@@ -14,7 +15,9 @@ import {
   MapPin,
   MessageSquareHeart,
   Minus,
+  Navigation,
   Package,
+  Phone,
   Plus,
   RefreshCw,
   Search,
@@ -47,6 +50,7 @@ export type CustomerSectionKey =
   | 'studio3d'
   | 'cart'
   | 'orders'
+  | 'tracking'
   | 'promos'
   | 'surveys'
   | 'complaints';
@@ -139,6 +143,16 @@ export default function CustomerPortalModule({
   const [complaintDescription, setComplaintDescription] = useState('');
   const [submittingComplaint, setSubmittingComplaint] = useState(false);
 
+  // Auto Tracking state (Customer-only feature)
+  const [selectedTrackingOrderNo, setSelectedTrackingOrderNo] = useState<string>('');
+  const [trackingSearch, setTrackingSearch] = useState<string>('');
+  const [trackingFilter, setTrackingFilter] = useState<'ALL' | 'ACTIVE' | 'UNPAID' | 'DONE'>('ALL');
+  const [autoTrackingEnabled, setAutoTrackingEnabled] = useState<boolean>(true);
+  const [trackingCountdown, setTrackingCountdown] = useState<number>(8);
+  const [trackingSyncing, setTrackingSyncing] = useState<boolean>(false);
+  const [advancingOrderNo, setAdvancingOrderNo] = useState<string | null>(null);
+  const [lastTrackingSyncLabel, setLastTrackingSyncLabel] = useState<string>('');
+
   useEffect(() => {
     if (currentUser) {
       setCheckoutName((prev) => prev || currentUser.fullName || '');
@@ -158,6 +172,17 @@ export default function CustomerPortalModule({
       if (data.loyaltySummary?.companyName) {
         setCheckoutCompanyName((prev) => prev || data.loyaltySummary?.companyName || '');
       }
+      if (data.myOrders?.length) {
+        setSelectedTrackingOrderNo((prev) => {
+          if (prev && data.myOrders.some((o) => o.orderNumber === prev)) return prev;
+          const active = data.myOrders.find(
+            (o) =>
+              o.paymentStatus !== 'Dibatalkan' &&
+              (typeof o.trackingStageIndex === 'number' ? o.trackingStageIndex < 4 : true)
+          );
+          return (active || data.myOrders[0]).orderNumber;
+        });
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat menu pelanggan.');
     } finally {
@@ -168,6 +193,79 @@ export default function CustomerPortalModule({
   useEffect(() => {
     loadPortal();
   }, [loadPortal]);
+
+  const syncTrackingNow = useCallback(async (autoAdvanceSelected = false) => {
+    setTrackingSyncing(true);
+    try {
+      if (autoAdvanceSelected && selectedTrackingOrderNo) {
+        const current = portal?.myOrders?.find((o) => o.orderNumber === selectedTrackingOrderNo);
+        const canAdvance =
+          current &&
+          current.paymentStatus !== 'Menunggu Pembayaran' &&
+          current.paymentStatus !== 'Dibatalkan' &&
+          (current.trackingStageIndex ?? 1) < 4;
+        if (canAdvance) {
+          await apiClient.advanceCustomerOrderTracking(selectedTrackingOrderNo);
+        }
+      }
+      const res = await apiClient.getCustomerTracking();
+      setPortal((prev) => (prev ? { ...prev, myOrders: res.orders } : prev));
+      const now = new Date(res.serverTimeMs || Date.now());
+      setLastTrackingSyncLabel(
+        `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`
+      );
+      setTrackingCountdown(8);
+    } catch {
+      // Non-blocking auto sync error
+    } finally {
+      setTrackingSyncing(false);
+    }
+  }, [portal?.myOrders, selectedTrackingOrderNo]);
+
+  useEffect(() => {
+    if (activeSection !== 'tracking') return;
+    syncTrackingNow(false);
+  }, [activeSection]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (activeSection !== 'tracking' || !autoTrackingEnabled) return;
+    const timer = window.setInterval(() => {
+      setTrackingCountdown((prev) => {
+        if (prev <= 1) {
+          syncTrackingNow(true);
+          return 8;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [activeSection, autoTrackingEnabled, syncTrackingNow]);
+
+  const handleAdvanceOrderTracking = async (orderNumber: string) => {
+    setAdvancingOrderNo(orderNumber);
+    try {
+      const res = await apiClient.advanceCustomerOrderTracking(orderNumber);
+      setPortal((prev) =>
+        prev
+          ? {
+              ...prev,
+              myOrders: (prev.myOrders || []).map((o) =>
+                o.orderNumber === orderNumber ? res.order : o
+              ),
+            }
+          : prev
+      );
+      const now = new Date(res.serverTimeMs || Date.now());
+      setLastTrackingSyncLabel(
+        `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`
+      );
+      onShowToast(`Status pengiriman ${orderNumber} diperbarui: ${res.order.orderStatus}`);
+    } catch (err) {
+      onShowToast(err instanceof Error ? err.message : 'Gagal memperbarui status tracking.');
+    } finally {
+      setAdvancingOrderNo(null);
+    }
+  };
 
   const categories = useMemo(() => {
     const products = portal?.products || [];
@@ -730,6 +828,14 @@ export default function CustomerPortalModule({
                 >
                   <ShoppingBag className="w-3.5 h-3.5 text-[#9A6B3F]" />
                   Pesanan ({portal?.myOrders?.length || 0})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigateSection('tracking')}
+                  className={`px-3.5 py-2 rounded-xl border ${t.border} ${t.surfaceVar} hover:border-[#9A6B3F] text-xs font-bold inline-flex items-center gap-1.5`}
+                >
+                  <Truck className="w-3.5 h-3.5 text-[#9A6B3F]" />
+                  Auto Tracking
                 </button>
               </div>
             </div>
@@ -1419,7 +1525,7 @@ export default function CustomerPortalModule({
                         ) : null}
                       </div>
 
-                      <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                      <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
                         <div className="text-right">
                           <p className={`text-[10px] ${t.textSec}`}>
                             Ongkir:{' '}
@@ -1429,6 +1535,17 @@ export default function CustomerPortalModule({
                             {formatIdr(order.totalAmount)}
                           </p>
                         </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedTrackingOrderNo(order.orderNumber);
+                            onNavigateSection('tracking');
+                          }}
+                          className={`px-3 py-2 rounded-xl border ${t.border} ${t.surfaceVar} hover:border-[#9A6B3F] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap`}
+                        >
+                          <Truck className="w-3.5 h-3.5 text-[#9A6B3F]" />
+                          Lacak Otomatis
+                        </button>
                         {isPending && (
                           <button
                             type="button"
@@ -1450,6 +1567,410 @@ export default function CustomerPortalModule({
           )}
         </div>
       )}
+
+      {/* 3B. AUTO TRACKING PENGIRIMAN (KHUSUS PELANGGAN) */}
+      {activeSection === 'tracking' && (() => {
+        const allOrders = portal?.myOrders || [];
+        const q = trackingSearch.trim().toLowerCase();
+        const filteredOrders = allOrders.filter((o) => {
+          const stage = typeof o.trackingStageIndex === 'number' ? o.trackingStageIndex : 1;
+          const isUnpaid = o.paymentStatus === 'Menunggu Pembayaran';
+          const isCanceled = o.paymentStatus === 'Dibatalkan';
+          const isDone = !isUnpaid && !isCanceled && stage >= 4;
+          const isActive = !isUnpaid && !isCanceled && stage < 4;
+
+          if (trackingFilter === 'ACTIVE' && !isActive) return false;
+          if (trackingFilter === 'UNPAID' && !isUnpaid) return false;
+          if (trackingFilter === 'DONE' && !isDone) return false;
+          if (!q) return true;
+          return (
+            o.orderNumber.toLowerCase().includes(q) ||
+            String(o.trackingNumber || '').toLowerCase().includes(q) ||
+            String(o.city || '').toLowerCase().includes(q) ||
+            String(o.companyName || '').toLowerCase().includes(q) ||
+            o.items.some((it) => it.name.toLowerCase().includes(q))
+          );
+        });
+
+        const selectedOrder =
+          filteredOrders.find((o) => o.orderNumber === selectedTrackingOrderNo) ||
+          filteredOrders[0] ||
+          allOrders[0] ||
+          null;
+
+        const activeCount = allOrders.filter(
+          (o) =>
+            o.paymentStatus !== 'Menunggu Pembayaran' &&
+            o.paymentStatus !== 'Dibatalkan' &&
+            (o.trackingStageIndex ?? 1) < 4
+        ).length;
+        const doneCount = allOrders.filter(
+          (o) =>
+            o.paymentStatus !== 'Menunggu Pembayaran' &&
+            o.paymentStatus !== 'Dibatalkan' &&
+            (o.trackingStageIndex ?? 1) >= 4
+        ).length;
+
+        const selectedStage = selectedOrder
+          ? Math.max(0, Math.min(4, selectedOrder.trackingStageIndex ?? (selectedOrder.paymentStatus === 'Menunggu Pembayaran' ? 0 : 1)))
+          : 0;
+        const selectedCanceled =
+          selectedOrder?.paymentStatus === 'Dibatalkan' || selectedOrder?.orderStatus === 'Dibatalkan';
+        const selectedUnpaid = selectedOrder?.paymentStatus === 'Menunggu Pembayaran';
+        const progressPercent = selectedCanceled
+          ? 0
+          : selectedUnpaid
+          ? 12
+          : Math.round(((selectedStage + 1) / 5) * 100);
+
+        return (
+          <div className="space-y-4">
+            {/* Auto-Tracking Control Bar */}
+            <GlinCard
+              variant="liquid"
+              t={t}
+              className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+            >
+              <div className="flex items-start sm:items-center gap-3">
+                <div className="p-2.5 rounded-xl bg-[#9A6B3F]/15 text-[#9A6B3F] dark:text-[#D6AE80] shrink-0">
+                  <Navigation className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-sm font-extrabold">Auto Tracking Pengiriman Furnitur</h2>
+                    <span
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold inline-flex items-center gap-1 ${
+                        autoTrackingEnabled
+                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                          : `${t.surfaceVar} ${t.textSec}`
+                      }`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          autoTrackingEnabled ? 'bg-emerald-500 animate-pulse' : 'bg-neutral-400'
+                        }`}
+                      />
+                      {autoTrackingEnabled
+                        ? `Auto-Sync Aktif (${trackingCountdown}d)`
+                        : 'Auto-Sync Jeda'}
+                    </span>
+                  </div>
+                  <p className={`text-[11px] mt-0.5 ${t.textSec}`}>
+                    Total {allOrders.length} pesanan · {activeCount} sedang diproses/dikirim · {doneCount} tiba &amp; selesai
+                    {lastTrackingSyncLabel ? ` · Pembaruan terakhir ${lastTrackingSyncLabel}` : ''}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setAutoTrackingEnabled((v) => !v)}
+                  className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition-colors ${
+                    autoTrackingEnabled
+                      ? 'bg-[#9A6B3F] text-[#FAF8F4] border-[#9A6B3F]'
+                      : `${t.border} ${t.surfaceVar}`
+                  }`}
+                >
+                  {autoTrackingEnabled ? 'Auto Tracking: ON' : 'Auto Tracking: OFF'}
+                </button>
+                <button
+                  type="button"
+                  disabled={trackingSyncing}
+                  onClick={() => syncTrackingNow(false)}
+                  className={`px-3 py-1.5 rounded-xl border ${t.border} ${t.surfaceVar} hover:border-[#9A6B3F] text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-55`}
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${trackingSyncing ? 'animate-spin' : ''}`} />
+                  Sinkronkan Sekarang
+                </button>
+              </div>
+            </GlinCard>
+
+            {allOrders.length === 0 ? (
+              <GlinCard variant="liquid" t={t} className="p-8 text-center space-y-3">
+                <Truck className={`w-10 h-10 mx-auto ${t.textSec}`} />
+                <div className="space-y-1">
+                  <h3 className="text-sm font-extrabold">Belum Ada Pengiriman untuk Dilacak</h3>
+                  <p className={`text-xs ${t.textSec}`}>
+                    Setelah Anda melakukan pemesanan furnitur, resi dan status armada akan muncul otomatis di sini.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigateSection('catalog')}
+                  className="px-4 py-2 rounded-xl bg-[#9A6B3F] hover:bg-[#825730] text-[#FAF8F4] text-xs font-extrabold inline-flex items-center gap-1.5"
+                >
+                  Belanja Furnitur Sekarang
+                </button>
+              </GlinCard>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                {/* Left Column: Filter + Order Selector List */}
+                <div className="lg:col-span-5 space-y-3">
+                  <GlinCard variant="glass" t={t} className="p-3.5 space-y-2.5">
+                    <div className="relative">
+                      <Search className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 ${t.textSec}`} />
+                      <input
+                        value={trackingSearch}
+                        onChange={(e) => setTrackingSearch(e.target.value)}
+                        placeholder="Cari nomor order, resi RRL-TRK, atau produk..."
+                        className={`w-full pl-8 pr-3 py-2 rounded-xl border ${t.border} ${t.inputBg} text-xs focus:outline-none focus:border-[#9A6B3F]`}
+                      />
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          { id: 'ALL', label: 'Semua' },
+                          { id: 'ACTIVE', label: 'Aktif Dikirim' },
+                          { id: 'UNPAID', label: 'Menunggu Bayar' },
+                          { id: 'DONE', label: 'Selesai' },
+                        ] as const
+                      ).map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setTrackingFilter(tab.id)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
+                            trackingFilter === tab.id
+                              ? 'bg-[#9A6B3F] text-[#FAF8F4] border-[#9A6B3F]'
+                              : `${t.border} ${t.surfaceVar} ${t.textSec}`
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+                  </GlinCard>
+
+                  <div className="space-y-2 max-h-[540px] overflow-y-auto pr-0.5">
+                    {filteredOrders.length === 0 ? (
+                      <GlinCard variant="liquid" t={t} className="p-5 text-center text-xs">
+                        <p className={t.textSec}>Tidak ada pengiriman yang cocok dengan pencarian.</p>
+                      </GlinCard>
+                    ) : (
+                      filteredOrders.map((ord) => {
+                        const isSelected = selectedOrder?.orderNumber === ord.orderNumber;
+                        const ordStage = ord.trackingStageIndex ?? (ord.paymentStatus === 'Menunggu Pembayaran' ? 0 : 1);
+                        const isDone =
+                          ord.paymentStatus !== 'Menunggu Pembayaran' &&
+                          ord.paymentStatus !== 'Dibatalkan' &&
+                          ordStage >= 4;
+                        return (
+                          <button
+                            key={ord.orderNumber}
+                            type="button"
+                            onClick={() => setSelectedTrackingOrderNo(ord.orderNumber)}
+                            className={`w-full text-left p-3.5 rounded-2xl border transition-all space-y-2 ${
+                              isSelected
+                                ? 'border-[#9A6B3F] bg-[#9A6B3F]/10 shadow-sm'
+                                : `${t.border} ${t.surface} hover:border-[#9A6B3F]/60`
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="text-xs font-mono font-extrabold truncate">
+                                  {ord.orderNumber}
+                                </p>
+                                <p className={`text-[10px] font-mono ${t.primary}`}>
+                                  Resi: {ord.trackingNumber || `RRL-TRK-${ord.orderNumber.replace(/^ORD-RRL-/, '')}`}
+                                </p>
+                              </div>
+                              <span
+                                className={`px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${
+                                  ord.paymentStatus === 'Dibatalkan'
+                                    ? 'bg-red-500/15 text-red-700 dark:text-red-300'
+                                    : ord.paymentStatus === 'Menunggu Pembayaran'
+                                    ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                    : isDone
+                                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                    : 'bg-[#9A6B3F]/15 text-[#9A6B3F] dark:text-[#D6AE80]'
+                                }`}
+                              >
+                                {ord.orderStatus}
+                              </span>
+                            </div>
+
+                            <p className="text-[11px] font-semibold truncate">
+                              {ord.items.map((i) => `${i.name} (${i.qty})`).join(', ')}
+                            </p>
+
+                            <div className={`flex items-center justify-between text-[10px] ${t.textSec}`}>
+                              <span className="inline-flex items-center gap-1 truncate">
+                                <MapPin className="w-3 h-3 text-[#9A6B3F] shrink-0" />
+                                {ord.city}
+                              </span>
+                              <span className="font-mono font-semibold shrink-0">
+                                {ord.estimatedArrival || '-'}
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+
+                {/* Right Column: Live Auto Tracking Timeline & Armada Details */}
+                <div className="lg:col-span-7">
+                  {selectedOrder && (
+                    <GlinCard variant="liquid" t={t} className="p-5 space-y-4">
+                      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-3 border-b border-black/10 dark:border-white/10">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-mono font-extrabold">
+                              {selectedOrder.orderNumber}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-md bg-[#2B2620] text-[#FAF8F4] text-[10px] font-mono font-bold">
+                              {selectedOrder.trackingNumber || `RRL-TRK-${selectedOrder.orderNumber.replace(/^ORD-RRL-/, '')}`}
+                            </span>
+                          </div>
+                          <p className={`text-xs ${t.textSec}`}>
+                            {selectedOrder.companyName || selectedOrder.customerName} · {selectedOrder.city}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          {selectedUnpaid ? (
+                            <button
+                              type="button"
+                              disabled={payingOrderNum === selectedOrder.orderNumber}
+                              onClick={() => handlePayOrder(selectedOrder.orderNumber)}
+                              className="px-3.5 py-2 rounded-xl bg-[#9A6B3F] hover:bg-[#825730] text-[#FAF8F4] text-xs font-extrabold disabled:opacity-60"
+                            >
+                              {payingOrderNum === selectedOrder.orderNumber
+                                ? 'Memproses...'
+                                : 'Konfirmasi Pembayaran'}
+                            </button>
+                          ) : !selectedCanceled && selectedStage < 4 ? (
+                            <button
+                              type="button"
+                              disabled={advancingOrderNo === selectedOrder.orderNumber}
+                              onClick={() => handleAdvanceOrderTracking(selectedOrder.orderNumber)}
+                              className="px-3.5 py-2 rounded-xl bg-[#9A6B3F] hover:bg-[#825730] text-[#FAF8F4] text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-60"
+                            >
+                              <RefreshCw
+                                className={`w-3.5 h-3.5 ${
+                                  advancingOrderNo === selectedOrder.orderNumber ? 'animate-spin' : ''
+                                }`}
+                              />
+                              Lacak Tahap Berikutnya
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      {/* Progress Bar */}
+                      <div className={`p-3.5 rounded-xl border ${t.border} ${t.surfaceVar} space-y-2`}>
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-extrabold flex items-center gap-1.5">
+                            <Truck className="w-4 h-4 text-[#9A6B3F]" />
+                            {selectedOrder.currentCheckpoint || selectedOrder.orderStatus}
+                          </span>
+                          <span className="font-mono font-extrabold text-[#9A6B3F] dark:text-[#D6AE80]">
+                            {progressPercent}%
+                          </span>
+                        </div>
+                        <div className="h-2 w-full rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all duration-500 ${
+                              selectedCanceled
+                                ? 'bg-red-500'
+                                : selectedStage >= 4
+                                ? 'bg-emerald-600'
+                                : 'bg-[#9A6B3F]'
+                            }`}
+                            style={{ width: `${progressPercent}%` }}
+                          />
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-[11px]">
+                          <div>
+                            <p className={t.textSec}>Armada &amp; Kurir</p>
+                            <p className="font-bold">{selectedOrder.driverName || 'Armada Ruangrupa'}</p>
+                          </div>
+                          <div>
+                            <p className={t.textSec}>Kontak Kurir</p>
+                            <p className="font-mono font-bold inline-flex items-center gap-1">
+                              <Phone className="w-3 h-3 text-[#9A6B3F]" />
+                              {selectedOrder.driverPhone || '0812-8400-2211'}
+                            </p>
+                          </div>
+                          <div>
+                            <p className={t.textSec}>Estimasi Tiba</p>
+                            <p className="font-mono font-bold inline-flex items-center gap-1">
+                              <Clock className="w-3 h-3 text-[#9A6B3F]" />
+                              {selectedOrder.estimatedArrival || '-'}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Vertical Live Checkpoint Timeline */}
+                      <div className="space-y-3">
+                        <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#9A6B3F] dark:text-[#D6AE80]">
+                          Linimasa Perjalanan Pengiriman
+                        </h3>
+                        <div className="space-y-2.5">
+                          {(selectedOrder.trackingEvents || []).map((ev, idx) => {
+                            const isCurrent =
+                              !selectedCanceled &&
+                              ((selectedUnpaid && idx === 0) || (!selectedUnpaid && idx === selectedStage));
+                            return (
+                              <div
+                                key={`${selectedOrder.orderNumber}-trk-${ev.stageIndex}`}
+                                className={`p-3 rounded-xl border transition-all flex items-start gap-3 ${
+                                  isCurrent
+                                    ? 'border-[#9A6B3F] bg-[#9A6B3F]/10'
+                                    : ev.completed
+                                    ? `${t.border} ${t.surfaceVar}`
+                                    : `${t.border} opacity-55`
+                                }`}
+                              >
+                                <div
+                                  className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 mt-0.5 text-[11px] font-mono font-extrabold ${
+                                    ev.completed
+                                      ? 'bg-emerald-600 text-white'
+                                      : isCurrent
+                                      ? 'bg-[#9A6B3F] text-white animate-pulse'
+                                      : 'bg-black/10 dark:bg-white/10'
+                                  }`}
+                                >
+                                  {ev.completed ? <CheckCircle2 className="w-3.5 h-3.5" /> : idx + 1}
+                                </div>
+                                <div className="min-w-0 flex-1 space-y-0.5">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <p className="text-xs font-extrabold">{ev.title}</p>
+                                    <span className={`text-[10px] font-mono ${t.textSec}`}>
+                                      {ev.timestampLabel}
+                                    </span>
+                                  </div>
+                                  <p className={`text-[11px] ${t.textSec}`}>{ev.description}</p>
+                                  <p className={`text-[10px] font-semibold ${t.primary}`}>
+                                    Lokasi: {ev.location}
+                                  </p>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Destination & Items Summary */}
+                      <div className={`pt-3 border-t ${t.border} flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] ${t.textSec}`}>
+                        <span>
+                          Tujuan: <strong className={t.text}>{selectedOrder.address}, {selectedOrder.city}</strong>
+                        </span>
+                        <span className="font-mono font-bold text-[#9A6B3F] dark:text-[#D6AE80]">
+                          Total {selectedOrder.items.reduce((s, i) => s + i.qty, 0)} unit · {formatIdr(selectedOrder.totalAmount)}
+                        </span>
+                      </div>
+                    </GlinCard>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* 4. PROMOS */}
       {activeSection === 'promos' && (

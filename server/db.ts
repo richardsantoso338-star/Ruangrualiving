@@ -332,8 +332,7 @@ function ensureInitialStaffSeed(db: ServerCrmDatabase): ServerCrmDatabase {
       changed = true;
     }
     if (
-      existingCustomer.email.includes('ruangrupaproperti.id') ||
-      existingCustomer.email === 'pelanggan@ruangrupaliving.id' ||
+      !existingCustomer.email.endsWith('@gmail.com') ||
       existingCustomer.fullName === 'Pelanggan Ruangrupa' ||
       !existingCustomer.companyName
     ) {
@@ -372,7 +371,7 @@ function ensureInitialStaffSeed(db: ServerCrmDatabase): ServerCrmDatabase {
   if (!db.authPasscodesNormalizedV2) {
     if (db.settings?.announcement?.includes('B2B')) {
       db.settings.announcement =
-        'Platform CRM terpadu untuk konsultansi properti komersial, studi kelayakan lahan, masterplan kawasan, dan advisory interior.';
+        'Platform CRM terpadu untuk konsultansi furniture komersial, kurasi ruang kerja, desain modular, dan advisory interior.';
     }
     if (db.loyaltyConfig?.tierRules) {
       db.loyaltyConfig.tierRules = db.loyaltyConfig.tierRules.map((r) => ({
@@ -386,7 +385,7 @@ function ensureInitialStaffSeed(db: ServerCrmDatabase): ServerCrmDatabase {
       db.products = db.products.map((p) => ({
         ...p,
         flavor: p.flavor.replace(/\bB2B\b/gi, 'komersial'),
-        description: p.description.replace(/\btransaksi B2B\b/gi, 'transaksi properti').replace(/\bB2B\b/gi, ''),
+        description: p.description.replace(/\btransaksi B2B\b/gi, 'transaksi furniture').replace(/\bB2B\b/gi, ''),
       }));
     }
     if (Array.isArray(db.workNotifications)) {
@@ -509,7 +508,7 @@ function ensureMinimumDemoEntities(db: ServerCrmDatabase): boolean {
       return {
         ...existing,
         leadSource:
-          !existing.leadSource || existing.leadSource.includes('Properti')
+          !existing.leadSource || existing.leadSource.startsWith('Ruangrupa')
             ? seedMatch.leadSource
             : existing.leadSource,
         interestedProduct: seedMatch.interestedProduct,

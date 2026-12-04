@@ -5,6 +5,7 @@ export type NavKey =
   | 'customer:studio3d'
   | 'customer:cart'
   | 'customer:orders'
+  | 'customer:tracking'
   | 'customer:promos'
   | 'customer:surveys'
   | 'customer:complaints'
@@ -62,6 +63,11 @@ export function getSidebarMeta(nav: NavKey): { title: string; subtitle: string }
         title: 'Pesanan Saya',
         subtitle: 'Pantau status pembayaran dan riwayat pengiriman pesanan furnitur Anda',
       };
+    case 'customer:tracking':
+      return {
+        title: 'Auto Tracking',
+        subtitle: 'Pelacakan otomatis status QC, armada pengiriman, dan perakitan furnitur secara real-time',
+      };
     case 'customer:promos':
       return {
         title: 'Promo & Penawaran',
@@ -114,8 +120,8 @@ export function getSidebarMeta(nav: NavKey): { title: string; subtitle: string }
       };
     case 'crm:prospects':
       return {
-        title: 'Pipeline Properti',
-        subtitle: 'Kelola prospek jual beli properti (Interest, Negosiasi, Follow Up, Approve, Reject)',
+        title: 'Pipeline Furniture',
+        subtitle: 'Kelola prospek jual beli furniture (Interest, Negosiasi, Follow Up, Approve, Reject)',
       };
     case 'crm:customers':
       return {

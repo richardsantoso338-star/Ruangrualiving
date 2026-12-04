@@ -26,6 +26,7 @@ import {
   Sun,
   Tag,
   TrendingUp,
+  Truck,
   UserCheck,
 } from 'lucide-react';
 import {
@@ -1133,6 +1134,11 @@ export default function RuangrupaAppShell({
           renderIcon: () => <ShoppingBag className="w-4 h-4 shrink-0" />,
         },
         {
+          key: 'customer:tracking',
+          label: 'Auto Tracking',
+          renderIcon: () => <Truck className="w-4 h-4 shrink-0" />,
+        },
+        {
           key: 'customer:promos',
           label: 'Promo & Diskon',
           renderIcon: () => <Tag className="w-4 h-4 shrink-0" />,
@@ -1541,17 +1547,30 @@ export default function RuangrupaAppShell({
 
                   <div className="space-y-1 text-xs">
                     {isCustomer ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAccountMenuOpen(false);
-                          setActiveNav('customer:orders');
-                        }}
-                        className="w-full px-2.5 py-2 rounded-xl text-left font-bold flex items-center gap-2 hover:bg-[#EFEAE0] dark:hover:bg-[#2E2922] transition-colors"
-                      >
-                        <ShoppingBag className="w-3.5 h-3.5 text-[#9A6B3F]" />
-                        Pesanan Saya
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAccountMenuOpen(false);
+                            setActiveNav('customer:orders');
+                          }}
+                          className="w-full px-2.5 py-2 rounded-xl text-left font-bold flex items-center gap-2 hover:bg-[#EFEAE0] dark:hover:bg-[#2E2922] transition-colors"
+                        >
+                          <ShoppingBag className="w-3.5 h-3.5 text-[#9A6B3F]" />
+                          Pesanan Saya
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAccountMenuOpen(false);
+                            setActiveNav('customer:tracking');
+                          }}
+                          className="w-full px-2.5 py-2 rounded-xl text-left font-bold flex items-center gap-2 hover:bg-[#EFEAE0] dark:hover:bg-[#2E2922] transition-colors"
+                        >
+                          <Truck className="w-3.5 h-3.5 text-[#9A6B3F]" />
+                          Auto Tracking
+                        </button>
+                      </>
                     ) : (
                       <button
                         type="button"

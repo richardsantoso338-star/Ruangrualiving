@@ -45,6 +45,16 @@ export interface ServerOrderItemLine {
   image?: string;
 }
 
+export interface ServerOrderTrackingEvent {
+  stageIndex: number;
+  title: string;
+  description: string;
+  location: string;
+  timestampLabel: string;
+  timestampMs: number;
+  completed: boolean;
+}
+
 export interface ServerStoreOrder {
   orderNumber: string;
   customerId?: number;
@@ -68,6 +78,15 @@ export interface ServerStoreOrder {
   items: OrderItemLineAlias[];
   createdAt: string;
   createdAtMs?: number;
+  trackingNumber?: string;
+  courierName?: string;
+  driverName?: string;
+  driverPhone?: string;
+  estimatedArrival?: string;
+  currentCheckpoint?: string;
+  trackingStageIndex?: number;
+  trackingUpdatedAtMs?: number;
+  trackingEvents?: ServerOrderTrackingEvent[];
 }
 
 type OrderItemLineAlias = ServerOrderItemLine;
@@ -658,9 +677,192 @@ export function buildRuangrupaDiscounts(): ServerB2bDiscountOffer[] {
   ];
 }
 
+export function hydrateOrderTracking(
+  order: ServerStoreOrder,
+  nowMs: number = Date.now(),
+  advanceStep = false
+): ServerStoreOrder {
+  const baseMs = Number(order.createdAtMs) || nowMs;
+  const trackingNumber =
+    order.trackingNumber || `RRL-TRK-${String(order.orderNumber || '').replace(/^ORD-RRL-/, '')}`;
+  const area = order.city || 'Jakarta Selatan';
+  const fleetByCity: Record<string, { driver: string; phone: string; hub: string; etaHours: number }> = {
+    'Jakarta Selatan': {
+      driver: 'Budi Santoso (Unit JKS-02)',
+      phone: '0812-8400-2211',
+      hub: 'Showroom & Gudang Kemang Selatan',
+      etaHours: 6,
+    },
+    'Jakarta Barat': {
+      driver: 'Rizky Pratama (Unit JKB-04)',
+      phone: '0812-8400-3322',
+      hub: 'Hub Logistik Daan Mogot Jakbar',
+      etaHours: 8,
+    },
+    'Jakarta Pusat': {
+      driver: 'Andi Wijaya (Unit JKP-01)',
+      phone: '0812-8400-4433',
+      hub: 'Hub Transit Tanah Abang Jakpus',
+      etaHours: 5,
+    },
+    'Jakarta Timur': {
+      driver: 'Hendra Gunawan (Unit JKT-03)',
+      phone: '0812-8400-5544',
+      hub: 'Gudang Utama Cakung Jaktim',
+      etaHours: 4,
+    },
+    'Jakarta Utara': {
+      driver: 'Dedi Kurniawan (Unit JKU-05)',
+      phone: '0812-8400-6655',
+      hub: 'Hub Kelapa Gading Jakut',
+      etaHours: 7,
+    },
+    'Kepulauan Seribu': {
+      driver: 'Faisal Rahman (Armada Dermaga KPS-01)',
+      phone: '0812-8400-7766',
+      hub: 'Dermaga Logistik Muara Angke',
+      etaHours: 24,
+    },
+  };
+  const fleet = fleetByCity[area] || fleetByCity['Jakarta Selatan'];
+
+  const isCanceled = order.paymentStatus === 'Dibatalkan' || order.orderStatus === 'Dibatalkan';
+  const isUnpaid = order.paymentStatus === 'Menunggu Pembayaran';
+  const isAlreadyDelivered =
+    /selesai|diterima/i.test(order.orderStatus || '') && !isCanceled && !isUnpaid;
+
+  let stageIdx =
+    typeof order.trackingStageIndex === 'number' && Number.isFinite(order.trackingStageIndex)
+      ? Math.max(0, Math.min(4, Math.floor(order.trackingStageIndex)))
+      : isUnpaid
+      ? 0
+      : isAlreadyDelivered
+      ? 4
+      : 1;
+
+  if (isUnpaid) {
+    stageIdx = 0;
+  } else if (isAlreadyDelivered) {
+    stageIdx = 4;
+  } else if (!isCanceled) {
+    if (stageIdx < 1) stageIdx = 1;
+    // Automatic time-based progression for orders older than seed creation
+    const ageHours = Math.max(0, (nowMs - baseMs) / 3600000);
+    if (typeof order.trackingStageIndex !== 'number') {
+      if (ageHours >= 72) stageIdx = Math.max(stageIdx, 3);
+      else if (ageHours >= 24) stageIdx = Math.max(stageIdx, 2);
+    }
+    if (advanceStep && stageIdx < 4) {
+      stageIdx += 1;
+    }
+  }
+
+  const stageTemplates = [
+    {
+      title: isCanceled
+        ? 'Pesanan Dibatalkan'
+        : isUnpaid
+        ? 'Menunggu Verifikasi Pembayaran'
+        : 'Pesanan Terverifikasi',
+      description: isCanceled
+        ? 'Pesanan telah dibatalkan sebelum armada diberangkatkan.'
+        : isUnpaid
+        ? 'Pesanan menunggu konfirmasi pembayaran pelanggan sebelum masuk antrean QC.'
+        : `Pembayaran (${order.paymentMethod}) terkonfirmasi lunas untuk ${order.items.reduce((s, i) => s + i.qty, 0)} unit furnitur.`,
+      location: 'Sistem Order Ruangrupa Living',
+    },
+    {
+      title: 'Quality Control & Pengemasan',
+      description: 'Tim gudang memastikan kelengkapan komponen kayu, kain, dan pelindung sudut.',
+      location: 'Gudang Sentra Ruangrupa Cakung',
+    },
+    {
+      title: 'Muat Armada & Siap Kirim',
+      description: `Furnitur dimuat ke ${fleet.driver} dan diberangkatkan dari hub wilayah.`,
+      location: fleet.hub,
+    },
+    {
+      title: 'Dalam Perjalanan ke Lokasi',
+      description: `Kurir sedang menuju alamat penerima di ${area} beserta tim perakitan.`,
+      location: `Rute Pengiriman ${area}`,
+    },
+    {
+      title: 'Tiba di Lokasi & Perakitan Selesai',
+      description: `Pesanan diterima oleh ${order.customerName} (${order.companyName || area}) & selesai dirakit.`,
+      location: order.address || area,
+    },
+  ];
+
+  const existingTimestamps = new Map<number, number>();
+  for (const ev of order.trackingEvents || []) {
+    if (ev.completed) existingTimestamps.set(ev.stageIndex, ev.timestampMs);
+  }
+
+  const trackingEvents: ServerOrderTrackingEvent[] = stageTemplates.map((tpl, idx) => {
+    const completed = isCanceled ? idx === 0 : isUnpaid ? false : idx <= stageIdx;
+    const defaultTs =
+      idx === 0
+        ? baseMs
+        : idx === stageIdx
+        ? nowMs
+        : Math.min(nowMs, baseMs + idx * Math.round((fleet.etaHours * 3600000) / 4));
+    const ts = existingTimestamps.get(idx) || defaultTs;
+    return {
+      stageIndex: idx,
+      title: tpl.title,
+      description: tpl.description,
+      location: tpl.location,
+      timestampLabel: completed ? fmtIdDate(ts, true) : 'Menunggu tahap sebelumnya',
+      timestampMs: ts,
+      completed,
+    };
+  });
+
+  const nextOrderStatus = isCanceled
+    ? 'Dibatalkan'
+    : isUnpaid
+    ? 'Menunggu Konfirmasi Pembayaran'
+    : stageIdx === 4
+    ? 'Selesai & Diterima'
+    : stageIdx === 3
+    ? 'Dalam Pengiriman ke Lokasi'
+    : stageIdx === 2
+    ? 'Muat Armada & Siap Kirim'
+    : 'Diproses & Quality Control';
+
+  const currentCheckpoint = isCanceled
+    ? 'Pesanan dibatalkan'
+    : isUnpaid
+    ? 'Menunggu pembayaran pelanggan'
+    : `${stageTemplates[stageIdx].title} · ${stageTemplates[stageIdx].location}`;
+
+  const etaMs = baseMs + fleet.etaHours * 3600000;
+  const estimatedArrival = isCanceled
+    ? '-'
+    : stageIdx === 4
+    ? 'Sudah Tiba & Terpasang'
+    : isUnpaid
+    ? `Estimasi ${fleet.etaHours} jam setelah bayar`
+    : fmtIdDate(Math.max(etaMs, nowMs + 2 * 3600000), true);
+
+  return {
+    ...order,
+    orderStatus: nextOrderStatus,
+    trackingNumber,
+    courierName: `Armada Logistik Ruangrupa Living (${area})`,
+    driverName: fleet.driver,
+    driverPhone: fleet.phone,
+    estimatedArrival,
+    currentCheckpoint,
+    trackingStageIndex: stageIdx,
+    trackingUpdatedAtMs: nowMs,
+    trackingEvents,
+  };
+}
+
 export function buildInitialCustomerStoreOrders(nowMs: number = Date.now()): ServerStoreOrder[] {
   const dayMs = 86400000;
-  return [
+  const rawOrders: ServerStoreOrder[] = [
     {
       orderNumber: 'ORD-RRL-2026-0001',
       customerId: 7,
@@ -767,12 +969,13 @@ export function buildInitialCustomerStoreOrders(nowMs: number = Date.now()): Ser
       notes: 'Penambahan pencahayaan ruang desain (Diskon Bronze 3%)',
       paymentMethod: 'QRIS Instan',
       paymentStatus: 'Lunas',
-      orderStatus: 'Diproses & Siap Kirim',
+      orderStatus: 'Dalam Pengiriman ke Lokasi',
       subtotalAmount: 19975000,
       discountAmount: 599250,
       shippingFee: 0,
       totalAmount: 19375750,
       loyaltyTierApplied: 'Copper',
+      trackingStageIndex: 2,
       items: [
         {
           productId: 7,
@@ -786,6 +989,7 @@ export function buildInitialCustomerStoreOrders(nowMs: number = Date.now()): Ser
       createdAtMs: nowMs - 4 * dayMs,
     },
   ];
+  return rawOrders.map((o) => hydrateOrderTracking(o, nowMs, false));
 }
 
 export function buildInitialServerDb(nowMs: number = Date.now()): ServerCrmDatabase {
@@ -1045,7 +1249,7 @@ export function buildExpandedB2bCompanies(nowMs: number = Date.now()): ServerB2b
       id: 2,
       ptName: 'CV Graha Hunian Modern',
       brandName: 'Graha Residence & Co-Living',
-      industry: 'Properti & Pengembang Residensial',
+      industry: 'Furniture & Pengembang Residensial',
       address: 'Jl. Boulevard Kelapa Gading Blok LA No. 12',
       city: 'Jakarta Utara',
       country: 'Indonesia',
@@ -1120,9 +1324,9 @@ export function buildExpandedB2bCompanies(nowMs: number = Date.now()): ServerB2b
       companySize: '> 500 Karyawan',
       leadSource: 'Datang Langsung ke Toko',
       interestedProduct: 'Kursi Santai Birka & Ottoman, Rangka Tempat Tidur Kama Queen',
-      businessNeeds: 'Pengadaan kursi lounge Birka & perlengkapan kamar 5 properti butik hotel Jakarta dan Bali.',
+      businessNeeds: 'Pengadaan kursi lounge Birka & perlengkapan kamar 5 unit furniture butik hotel Jakarta dan Bali.',
       estimatedValueIdr: 210000000,
-      cooperationNotes: 'Pengiriman bertahap lintas properti Jakarta & Bali.',
+      cooperationNotes: 'Pengiriman bertahap lintas lokasi furniture Jakarta & Bali.',
       assignedStaff: 'G',
       prospectStatus: 'Approve',
       initialCommunicationNote: 'Sampel kursi Birka & rangka Kama disetujui komite desain Indotama.',
@@ -1142,7 +1346,7 @@ export function buildExpandedB2bCompanies(nowMs: number = Date.now()): ServerB2b
           department: 'Design & Development',
           whatsappPhone: '081122334455',
           email: 'hendra@indotama.com',
-          relationshipNotes: 'Penentu pengadaan FF&E dan furnitur properti hotel',
+          relationshipNotes: 'Penentu pengadaan FF&E dan furniture hotel',
           isPrimary: true,
         },
       ],
@@ -1151,7 +1355,7 @@ export function buildExpandedB2bCompanies(nowMs: number = Date.now()): ServerB2b
           id: 4,
           activityType: 'Follow-up',
           channel: 'Meeting',
-          summary: 'Presentasi progres pengiriman kursi lounge & meja properti Seminyak',
+          summary: 'Presentasi progres pengiriman kursi lounge & meja furniture Seminyak',
           detail: 'Approval finishing kain corduroy kuning ochre dan aksen lampu Senja.',
           nextFollowUpDate: '2026-11-26',
           isFollowUpDone: true,
@@ -1332,7 +1536,7 @@ export function buildExpandedB2bCompanies(nowMs: number = Date.now()): ServerB2b
     {
       id: 7,
       ptName: 'PT Kopi Senja Sejahtera',
-      brandName: 'Kopi Senja Flagship Property',
+      brandName: 'Kopi Senja Flagship Furniture',
       industry: 'Komersial F&B & Ritel',
       address: 'Jl. Senopati No. 64, Kebayoran Baru',
       city: 'Jakarta Selatan',
@@ -1504,7 +1708,7 @@ export function buildExpandedB2bCompanies(nowMs: number = Date.now()): ServerB2b
         {
           id: 11,
           fullName: 'Teguh Santosa',
-          jobTitle: 'Facility & Property Manager',
+          jobTitle: 'Facility & Furniture Manager',
           department: 'Facility',
           whatsappPhone: '081322114455',
           email: 'teguh@lintaslog.id',
@@ -1569,7 +1773,7 @@ export function buildExpandedB2bCompanies(nowMs: number = Date.now()): ServerB2b
       id: 12,
       ptName: 'PT Visual Kreasi Studio',
       brandName: 'VisiKrea Compound',
-      industry: 'Properti Kreatif & Media',
+      industry: 'Furniture Kreatif & Media',
       address: 'Jl. Kemang Timur No. 32',
       city: 'Jakarta Selatan',
       country: 'Indonesia',
@@ -1615,7 +1819,7 @@ export function buildExpandedB2bCompanies(nowMs: number = Date.now()): ServerB2b
     {
       id: 13,
       ptName: 'PT Ruang Kolaborasi Jakarta',
-      brandName: 'KolabSpace Properties',
+      brandName: 'KolabSpace Furniture',
       industry: 'Coworking & Komersial',
       address: 'Jl. Menteng Raya No. 29',
       city: 'Jakarta Pusat',
@@ -1732,7 +1936,7 @@ export function buildExpandedB2bCompanies(nowMs: number = Date.now()): ServerB2b
         {
           id: 16,
           fullName: 'Aditya Mahendra',
-          jobTitle: 'Infrastructure & Property Mgr',
+          jobTitle: 'Infrastructure & Furniture Mgr',
           department: 'Engineering',
           whatsappPhone: '081155443322',
           email: 'aditya@primatel.id',
@@ -1789,7 +1993,7 @@ export function buildExpandedB2bCompanies(nowMs: number = Date.now()): ServerB2b
       id: 17,
       ptName: 'CV Panggung Karya Indonesia',
       brandName: 'KaryaEvent & MICE Venue',
-      industry: 'Konvensi & Properti Venue',
+      industry: 'Konvensi & Furniture Venue',
       address: 'Jl. BSD Boulevard Barat No. 8',
       city: 'Tangerang',
       country: 'Indonesia',
@@ -2007,7 +2211,7 @@ export function buildExpandedB2bCompanies(nowMs: number = Date.now()): ServerB2b
       id: 22,
       ptName: 'PT Puri Karya Sentosa',
       brandName: 'Puri Indah Business Tower',
-      industry: 'Properti & Komersial',
+      industry: 'Furniture & Komersial',
       address: 'Jl. Puri Indah Raya Blok Q-3',
       city: 'Jakarta Barat',
       country: 'Indonesia',
@@ -2020,7 +2224,7 @@ export function buildExpandedB2bCompanies(nowMs: number = Date.now()): ServerB2b
       interestedProduct: 'Rak Buku Modular Raka 3-Susun, Meja Kerja Studio Karya 105 cm',
       businessNeeds: 'Pengadaan furnitur kantor dan lounge Puri Indah Jakarta Barat.',
       estimatedValueIdr: 220000000,
-      cooperationNotes: 'Mitra properti korporat wilayah Jakarta Barat.',
+      cooperationNotes: 'Mitra furniture korporat wilayah Jakarta Barat.',
       assignedStaff: 'S',
       prospectStatus: 'Approve',
       initialCommunicationNote: 'Aktif melakukan pengadaan berkala per lantai.',

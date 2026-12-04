@@ -103,6 +103,16 @@ export interface OrderItemLine {
   image?: string;
 }
 
+export interface OrderTrackingEvent {
+  stageIndex: number; // 0..4
+  title: string;
+  description: string;
+  location: string;
+  timestampLabel: string;
+  timestampMs: number;
+  completed: boolean;
+}
+
 /** Storefront & B2B Order record */
 export interface StoreOrder {
   orderNumber: string;
@@ -127,6 +137,15 @@ export interface StoreOrder {
   items: OrderItemLine[];
   createdAt: string;
   createdAtMs?: number;
+  trackingNumber?: string;
+  courierName?: string;
+  driverName?: string;
+  driverPhone?: string;
+  estimatedArrival?: string;
+  currentCheckpoint?: string;
+  trackingStageIndex?: number;
+  trackingUpdatedAtMs?: number;
+  trackingEvents?: OrderTrackingEvent[];
 }
 
 export interface B2bPic {

@@ -219,6 +219,26 @@ export const apiClient = {
     );
   },
 
+  getCustomerTracking(): Promise<{
+    ok: boolean;
+    serverTimeMs: number;
+    orders: StoreOrder[];
+  }> {
+    return apiRequest('/api/customer/tracking', {}, true);
+  },
+
+  advanceCustomerOrderTracking(orderNumber: string): Promise<{
+    ok: boolean;
+    serverTimeMs: number;
+    order: StoreOrder;
+  }> {
+    return apiRequest(
+      `/api/customer/tracking/${encodeURIComponent(orderNumber)}/advance`,
+      { method: 'POST' },
+      true
+    );
+  },
+
   // CRM Workspace (Staff & Admin)
   getInternalCrmDb(): Promise<{ db: RuangrupaCrmDatabase }> {
     return apiRequest('/api/internal/crm', {}, true);

@@ -541,7 +541,7 @@ export default function CrmB2bModule({
           )}
 
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-bold">Dashboard Pipeline Jual Beli Properti</h3>
+            <h3 className="text-sm font-bold">Dashboard Pipeline Jual Beli Furniture</h3>
             <button
               onClick={openCreateDialog}
               className="px-3.5 py-1.5 rounded-xl bg-[#9A6B3F] hover:bg-[#825730] text-[#FAF8F4] text-xs font-extrabold flex items-center gap-1 shadow-sm whitespace-nowrap shrink-0"
@@ -553,7 +553,7 @@ export default function CrmB2bModule({
 
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
             <div className={`p-3.5 rounded-xl border ${t.border} ${t.surface}`}>
-              <p className={`text-[10px] ${t.textSec}`}>Total Pipeline Properti</p>
+              <p className={`text-[10px] ${t.textSec}`}>Total Pipeline Furniture</p>
               <p className="text-base font-bold font-mono tabular-nums mt-0.5">
                 {activeProspects.length}
               </p>
@@ -590,7 +590,7 @@ export default function CrmB2bModule({
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
             <div className={`p-3.5 rounded-2xl border ${t.border} ${t.surface} space-y-2`}>
-              <p className="text-xs font-bold">Distribusi Status Jual Beli Properti</p>
+              <p className="text-xs font-bold">Distribusi Status Jual Beli Furniture</p>
               <div className="flex flex-wrap gap-1.5">
                 {B2B_PROSPECT_STATUSES.map((st) => {
                   const count = activeProspects.filter((c) => c.prospectStatus === st).length;
@@ -698,7 +698,7 @@ export default function CrmB2bModule({
             <h3 className="text-sm font-bold">
               {isCustomersView
                 ? `Customer B2B Resmi (${filteredList.length})`
-                : `Pipeline Jual Beli Properti (${filteredList.length})`}
+                : `Pipeline Jual Beli Furniture (${filteredList.length})`}
             </h3>
             {!isCustomersView && (
               <button
@@ -1673,7 +1673,7 @@ function AddOrEditB2bModal({
   const [brandName, setBrandName] = useState(
     seed?.brandName || (useDummyTemplate ? 'Mandala Group' : '')
   );
-  const [industry, setIndustry] = useState(seed?.industry || 'Properti & Pengembang Residensial');
+  const [industry, setIndustry] = useState(seed?.industry || 'Furniture & Pengembang Residensial');
   const [address, setAddress] = useState(
     seed?.address || (useDummyTemplate ? 'Jl. Prof. Dr. Satrio Kav. 18, Kuningan' : '')
   );
@@ -2108,7 +2108,7 @@ function AddOrEditB2bModal({
           <input
             value={brandName}
             onChange={(e) => setBrandName(e.target.value)}
-            placeholder="Nama Brand / Grup Properti"
+            placeholder="Nama Brand / Grup Furniture"
             className={`w-full px-3 py-2 rounded-xl border ${t.border} ${t.inputBg}`}
           />
           <div className="grid grid-cols-2 gap-2">
@@ -2118,7 +2118,7 @@ function AddOrEditB2bModal({
               className={`px-3 py-2 rounded-xl border ${t.border} ${t.inputBg}`}
             >
               {[
-                'Properti & Pengembang Residensial',
+                'Furniture & Pengembang Residensial',
                 'Hotel & Hospitality',
                 'Korporasi & Perkantoran',
                 'Ritel & Pusat Perbelanjaan',
@@ -2305,7 +2305,7 @@ function AddOrEditB2bModal({
                 <input
                   value={campaignName}
                   onChange={(e) => setCampaignName(e.target.value)}
-                  placeholder="cth: Pameran Properti Jakarta Q4"
+                  placeholder="cth: Pameran Furniture Jakarta Q4"
                   className={`w-full px-3 py-2 rounded-xl border ${t.border} ${t.inputBg}`}
                 />
               </label>
@@ -2541,7 +2541,7 @@ function AddOrEditB2bModal({
           />
 
           <div className="space-y-1.5">
-            <span className={`text-[11px] font-semibold ${t.textSec}`}>Status Jual Beli Properti:</span>
+            <span className={`text-[11px] font-semibold ${t.textSec}`}>Status Jual Beli Furniture:</span>
             <div className="flex flex-wrap gap-1.5">
               {B2B_PROSPECT_STATUSES.map((st) => (
                 <button
@@ -2787,7 +2787,7 @@ function B2bDetailModal({
               <p className={`text-[10px] ${t.primary}`}>
                 {company.isCustomer
                   ? `Customer B2B Resmi · Tier ${tierInfo.tier} (${tierInfo.discountPercent}%)`
-                  : `Pipeline Properti • ${company.prospectStatus}`}
+                  : `Pipeline Furniture • ${company.prospectStatus}`}
               </p>
             </div>
           </div>
@@ -3094,7 +3094,7 @@ function B2bDetailModal({
                 {selectedBaseProd && (
                   <div className={`p-2 rounded-lg border ${t.border} ${t.surfaceVar} space-y-1.5`}>
                     <p className={`text-[10px] font-semibold ${t.textSec}`}>
-                      Atau ambil dari Katalog Layanan Properti:
+                      Atau ambil dari Katalog Layanan Furniture:
                     </p>
                     <div className="grid grid-cols-3 gap-1.5">
                       <select
@@ -3206,7 +3206,7 @@ function B2bDetailModal({
 
           {!company.isCustomer && (
             <div className={`p-3 rounded-xl border ${t.border} ${t.surfaceVar} space-y-2.5`}>
-              <p className="font-bold">Status Pipeline Jual Beli Properti:</p>
+              <p className="font-bold">Status Pipeline Jual Beli Furniture:</p>
               <div className="flex flex-wrap gap-1.5">
                 {B2B_PROSPECT_STATUSES.map((st) => (
                   <button
@@ -3373,7 +3373,7 @@ function B2bDetailModal({
                     <input
                       value={ordNotes}
                       onChange={(e) => setOrdNotes(e.target.value)}
-                      placeholder="Catatan transaksi / SPK properti (opsional)"
+                      placeholder="Catatan transaksi / SPK furniture (opsional)"
                       className={`w-full px-2.5 py-1.5 rounded-lg border ${t.border} ${t.inputBg}`}
                     />
 
@@ -4073,7 +4073,7 @@ function EditableClientsAndOrdersPanel({
                     const row = clientEdits[c.id] || {
                       ptName: c.ptName,
                       brandName: c.brandName || '',
-                      industry: c.industry || 'Properti & Pengembang Residensial',
+                      industry: c.industry || 'Furniture & Pengembang Residensial',
                       city: normalizeJakartaCity(c.city) || 'Jakarta Selatan',
                       companyPhone: c.companyPhone || '',
                       companyEmail: c.companyEmail || '',
